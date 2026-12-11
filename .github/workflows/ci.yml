@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    name: Backend Tests & Coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        working-directory: backend
+        run: pip install -r requirements-dev.txt
+      - name: Run pytest with 80% coverage gate
+        working-directory: backend
+        env:
+          PYTHONPATH: "."
+        run: pytest -v --cov=app --cov-report=term-missing --cov-fail-under=80
+
+  frontend:
+    name: Frontend Tests & Production Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Run Vitest suite
+        working-directory: frontend
+        run: npm test
+      - name: Verify production Vite build
+        working-directory: frontend
+        run: npm run build
+
+  infra-and-docker:
+    name: Shell Validation & Multi-Stage Docker Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify LF endings and Bash syntax on AWS scripts
+        run: |
+          for f in infra/*.sh; do
+            ! grep -q $'\r' "$f"
+            bash -n "$f"
+          done
+      - name: Build multi-stage container image
+        run: docker build -f docker/Dockerfile -t stratapulse:ci .
